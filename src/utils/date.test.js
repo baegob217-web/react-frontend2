@@ -20,3 +20,9 @@ describe('formatDate', () => {
         expect(formatDate(null)).toBe('-');
     });
 });
+
+export function formatDate(iso) {
+    // if (!iso) return '-';
+    if (!iso) return "없음";
+    return dateFormat.format(parseServerDate(iso));
+}
