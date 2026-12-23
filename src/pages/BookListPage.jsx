@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { listAuthors } from '../api/authors';
 import { listBooks } from '../api/books';
+import { listAuthors } from '../api/authors';
 import ErrorMessage from '../components/ErrorMessage';
 import Pagination from '../components/Pagination';
+// import { useAsync } from '../hooks/useAsync';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 const PAGE_SIZE = 10;
 const SORT_OPTIONS = [
@@ -13,19 +15,13 @@ const SORT_OPTIONS = [
 ];
 
 export default function BookListPage() {
-  // 검색 조건을 URL에 두면 새로고침, 뒤로 가기, 주소 공유에도 화면이 유지됩니다.
   const [searchParams, setSearchParams] = useSearchParams();
   const sort = searchParams.get('sort') ?? 'id';
   const skip = Number(searchParams.get('skip') ?? 0);
-  const author = searchParams.get('author') ?? '';
+  const authorId = searchParams.get('author_id') ?? '';
 
   const q = searchParams.get('q') ?? '';
   const [keyword, setKeyword] = useState(q);
-
-  const [authors, setAuthors] = useState([]);
-  const [page, setPage] = useState(null); // { items, total, skip, limit }
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
 
   function updateParams(changes) {
     const next = new URLSearchParams(searchParams);
@@ -36,37 +32,27 @@ export default function BookListPage() {
     setSearchParams(next);
   }
 
-  // 검색 버튼(또는 Enter)을 누르면 URL에 반영하고 첫 페이지부터 다시 봅니다.
   function handleSearch(event) {
     event.preventDefault();
     updateParams({ q: keyword.trim(), skip: '' });
   }
 
-  // 저자 선택 상자에 쓸 목록은 처음 한 번만 불러옵니다.
-  useEffect(() => {
-    const controller = new AbortController();
-    listAuthors({}, controller.signal)
-      .then(setAuthors)
-      .catch(() => {}); // 저자 목록이 없어도 목록 화면은 쓸 수 있으므로 조용히 넘어갑니다.
-    return () => controller.abort();
-  }, []);
+  // const { data: authors = [] } = useAsync((signal) => listAuthors({}, signal), []);
+  const { data: authors = [] } = useQuery({
+    queryKey: ["authors"],
+    queryFn: ({ signal }) => listAuthors({}, signal),
+  });
 
-  // URL의 검색 조건이 바뀔 때마다 목록을 다시 불러옵니다.
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    listBooks({ q, author, sort, skip, limit: PAGE_SIZE }, controller.signal)
-      .then(setPage)
-      .catch((err) => {
-        if (err.name !== 'CanceledError') setError(err);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    // 조건이 바뀌거나 화면을 떠나면 이전 요청을 취소합니다.
-    return () => controller.abort();
-  }, [q, author, sort, skip]);
+  // const {
+  //     data: page,
+  //     error,
+  //     loading,
+  // } = useAsync((signal) => listBooks({ q, authorId, sort, skip, limit: PAGE_SIZE }, signal), [q, authorId, sort, skip]);
+  const { data: page, error, isPending: loading } = useQuery({
+    queryKey: ["books", "list", { q, authorId, sort, skip }],
+    queryFn: ({ signal }) => listBooks({ q, authorId, sort, skip, limit: PAGE_SIZE }, signal),
+    placeholderData: keepPreviousData,
+  });
 
   return (
     <section>
@@ -80,10 +66,10 @@ export default function BookListPage() {
           onChange={(e) => setKeyword(e.target.value)}
         />
         <button type="submit">검색</button>
-        <select value={author} onChange={(e) => updateParams({ author: e.target.value, skip: '' })}>
+        <select value={authorId} onChange={(e) => updateParams({ author_id: e.target.value, skip: '' })}>
           <option value="">모든 저자</option>
           {authors.map((a) => (
-            <option key={a.id} value={a.name}>
+            <option key={a.id} value={a.id}>
               {a.name}
             </option>
           ))}
@@ -118,7 +104,7 @@ export default function BookListPage() {
                 <td>
                   <Link to={`/books/${book.id}`}>{book.title}</Link>
                 </td>
-                <td>{book.author?.name}</td>
+                <td>{book.author?.name}({book.owner_id})</td>
                 <td className="num">{book.price.toLocaleString('ko-KR')}원</td>
               </tr>
             ))}

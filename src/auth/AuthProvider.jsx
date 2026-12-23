@@ -3,6 +3,7 @@ import * as authApi from '../api/auth';
 import { setOnAuthExpired } from '../api/client';
 import { tokenStore } from './tokenStore';
 import { AuthContext } from './useAuth';
+import { queryClient } from '../queryClient';
 
 export default function AuthProvider({ children }) {
   const [user, setUser] = useState(null); // { id, email, role }
@@ -43,11 +44,11 @@ export default function AuthProvider({ children }) {
     try {
       if (refreshToken) await authApi.logout(refreshToken);
     } finally {
-      // 서버 호출이 실패해도 브라우저의 토큰은 반드시 지웁니다.
       tokenStore.clear();
       setUser(null);
+      queryClient.clear();
     }
-  }, []);
+  }, [queryClient]);
 
   const value = useMemo(
     () => ({ user, initializing, isAdmin: user?.role === 'admin', login, logout }),
